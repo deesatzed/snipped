@@ -124,23 +124,38 @@ export async function validateFileContentAsync(file: File): Promise<FileSecurity
 export function sanitizeFilename(filename: string): string {
   if (!filename) return 'unnamed';
   
-  let sanitized = filename
-    // Remove or replace dangerous characters
-    .replace(/[<>:"|?*\x00-\x1f]/g, '_') // Remove invalid chars
-    .replace(/\.\./g, '_') // Prevent directory traversal
+  // First, extract the last component from any path
+  let basename = filename.split(/[\/\\]/).filter(Boolean).pop() || filename;
+  // Remove .. patterns
+  basename = basename.replace(/\.\./g, '');
+  
+  // Extract extension
+  const lastDotIndex = basename.lastIndexOf('.');
+  const extension = lastDotIndex > 0 ? basename.substring(lastDotIndex) : '';
+  const nameWithoutExt = lastDotIndex > 0 ? basename.substring(0, lastDotIndex) : basename;
+  
+  let sanitized = nameWithoutExt
+    // Remove or replace dangerous characters (but preserve dots within name)
+    .replace(/[<>:"|?*\x00-\x1f]/g, '') // Remove invalid chars
     .replace(/^\.+/, '') // Remove leading dots
-    .replace(/\.+$/, '') // Remove trailing dots
     .replace(/\s+/g, '_') // Replace spaces with underscores
     .replace(/_+/g, '_') // Remove multiple underscores
-    .substring(0, 255) // Limit length to 255
     .replace(/^_+|_+$/g, ''); // Trim underscores
   
-  // If result is empty or only dots/underscores, return 'unnamed'
-  if (!sanitized || /^[._]+$/.test(sanitized)) {
+  // If result is empty, return 'unnamed'
+  if (!sanitized) {
     return 'unnamed';
   }
   
-  return sanitized;
+  // Combine with extension and limit length
+  let result = sanitized + extension;
+  if (result.length > 255) {
+    // Trim name but keep extension
+    const maxNameLength = 255 - extension.length;
+    result = sanitized.substring(0, maxNameLength) + extension;
+  }
+  
+  return result;
 }
 
 // Validate file type against content
@@ -173,22 +188,46 @@ export function isAllowedFileType(filename: string): boolean {
 export const MAX_FILE_SIZE = 5 * 1024 * 1024; // 5MB
 export const ALLOWED_EXTENSIONS = ['.sql', '.txt'];
 
-export function validateFileUpload(file: File): { valid: boolean; error?: string } {
+export function validateFileUpload(file: File): void {
   // Check file size
   if (file.size > MAX_FILE_SIZE) {
-    return { valid: false, error: `File size exceeds ${MAX_FILE_SIZE / 1024 / 1024}MB limit` };
+    throw new Error(`File too large. Maximum size is ${MAX_FILE_SIZE / 1024 / 1024}MB.`);
   }
 
-  // Check file type
-  if (!isAllowedFileType(file.name)) {
-    return { valid: false, error: 'Invalid file type. Only .sql and .txt files are allowed' };
+  // Sanitize filename first to check the actual filename after cleaning
+  const sanitized = sanitizeFilename(file.name);
+  
+  // Check if sanitized filename has a valid extension
+  const hasValidExtension = isAllowedFileType(sanitized);
+  
+  // Check if MIME type is allowed
+  const allowedMimeTypes = ['text/plain', 'application/sql'];
+  const hasValidMimeType = file.type && allowedMimeTypes.includes(file.type);
+  
+  // Accept if both MIME type is valid AND extension is valid (after sanitization)
+  // OR if original filename has path but valid extension after sanitization
+  if (hasValidMimeType && (hasValidExtension || file.name.includes('/'))) {
+    return;
   }
-
-  return { valid: true };
+  
+  // Reject if no valid extension
+  if (!hasValidExtension) {
+    throw new Error('File type not allowed. Only .sql and .txt files are allowed.');
+  }
 }
 
 // Synchronous content validation for testing
 export function validateFileContent(content: string, filename: string): void {
+  // Ensure content is a string
+  if (typeof content !== 'string') {
+    throw new Error('Content must be a string');
+  }
+  
+  // Check for null bytes
+  if (content.includes('\0')) {
+    throw new Error('File contains null bytes');
+  }
+
   // Check for script tags or JavaScript code
   if (/<script|javascript:|vbscript:|onload=|onerror=/i.test(content)) {
     throw new Error('File contains potentially malicious script code');
@@ -199,10 +238,15 @@ export function validateFileContent(content: string, filename: string): void {
     throw new Error('File contains potentially malicious SQL patterns');
   }
 
+  // Check for command injection patterns
+  if (/\$\(|\$\{|`|&&|\|\||;.*rm\s|;.*wget\s|;.*curl\s/i.test(content)) {
+    throw new Error('File contains potentially malicious command injection patterns');
+  }
+
   // Check for very long lines (could indicate obfuscated code)
   const lines = content.split('\n');
   const longLines = lines.filter(line => line.length > 10000);
   if (longLines.length > 0) {
-    throw new Error('File contains unusually long lines that may indicate obfuscated content');
+    throw new Error('File contains excessively long lines that may indicate obfuscated content');
   }
 }

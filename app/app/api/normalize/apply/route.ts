@@ -22,13 +22,17 @@ export async function POST(request: NextRequest) {
     for (const [id, val] of Object.entries(ops)) {
       const snip = await storage.getSnippet(id)
       if (!snip) continue
-      // Note: rawContent, canonicalContent, contentHash, parameterSpec, normalized fields don't exist in schema
-      // Just update the content for now
       const normalized = val.normalized
+      const canonical = canonicalize(normalized)
+      const contentHash = hash(canonical)
+      
       await storage.updateSnippet(id, {
         content: normalized,
-        purpose: snip.purpose ? `${snip.purpose} (normalized)` : 'Normalized SQL'
-      })
+        canonicalContent: canonical,
+        contentHash: contentHash,
+        parameterSpec: val.parameterSpec,
+        normalized: true,
+      } as any) // Cast to any since these fields may not be in SnippetUpdateData type
       updated.push(id)
     }
     return NextResponse.json({ success: true, updated })

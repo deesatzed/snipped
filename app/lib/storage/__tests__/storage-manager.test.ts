@@ -1,41 +1,47 @@
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 import { PrismaClient } from '@prisma/client';
-import { StorageManager } from '../index';
 
-// Mock Prisma
+// Create mock prisma client
+const mockPrisma = {
+  snippet: {
+    create: vi.fn(),
+    findUnique: vi.fn(),
+    findMany: vi.fn(),
+    update: vi.fn(),
+    delete: vi.fn(),
+  },
+  category: {
+    create: vi.fn(),
+    findMany: vi.fn(),
+  },
+  tag: {
+    create: vi.fn(),
+    findMany: vi.fn(),
+  },
+  snippetCategory: {
+    create: vi.fn(),
+  },
+  snippetTag: {
+    create: vi.fn(),
+  },
+  configuration: {
+    findMany: vi.fn(),
+  },
+};
+
+// Mock Prisma module
 vi.mock('@prisma/client', () => ({
-  PrismaClient: vi.fn(() => ({
-    snippet: {
-      create: vi.fn(),
-      findUnique: vi.fn(),
-      findMany: vi.fn(),
-      update: vi.fn(),
-      delete: vi.fn(),
-    },
-    category: {
-      create: vi.fn(),
-      findMany: vi.fn(),
-    },
-    tag: {
-      create: vi.fn(),
-      findMany: vi.fn(),
-    },
-    snippetCategory: {
-      create: vi.fn(),
-    },
-    snippetTag: {
-      create: vi.fn(),
-    },
-  })),
+  PrismaClient: vi.fn(() => mockPrisma),
 }));
+
+// Import after mocking
+const { StorageManager } = await import('../index');
 
 describe('StorageManager', () => {
   let storage: StorageManager;
-  let mockPrisma: any;
 
   beforeEach(() => {
     storage = new StorageManager();
-    mockPrisma = (storage as any).prisma;
   });
 
   afterEach(() => {
@@ -90,8 +96,15 @@ describe('StorageManager', () => {
       const result = await storage.createSnippet(snippetData);
 
       expect(result).toEqual(mockSnippet);
+      // Verify snippet was created with the provided data plus defaults
       expect(mockPrisma.snippet.create).toHaveBeenCalledWith({
-        data: expect.objectContaining(snippetData),
+        data: expect.objectContaining({
+          title: snippetData.title,
+          content: snippetData.content,
+          fileName: snippetData.fileName,
+          fileSize: snippetData.fileSize,
+          sqlDialect: snippetData.sqlDialect,
+        }),
       });
     });
 
@@ -309,6 +322,7 @@ describe('StorageManager', () => {
       mockPrisma.snippet.findMany.mockResolvedValue(mockSnippets);
       mockPrisma.category.findMany.mockResolvedValue(mockCategories);
       mockPrisma.tag.findMany.mockResolvedValue(mockTags);
+      mockPrisma.configuration.findMany.mockResolvedValue([]);
 
       const result = await storage.exportData();
 

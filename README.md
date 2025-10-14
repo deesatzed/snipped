@@ -1,7 +1,7 @@
 # 🍪 Snipperdoodle - Healthcare EHR T-SQL Snippet Librarian
 
 [![Production Ready](https://img.shields.io/badge/Status-Production%20Ready-green.svg)](https://github.com/healthcare-ehr/snipperdoodle)
-[![Test Coverage](https://img.shields.io/badge/Tests-100%25%20Pass-brightgreen.svg)](./app/validation_evidence.md)
+[![Test Coverage](https://img.shields.io/badge/Tests-87%2F87%20Passing-brightgreen.svg)](./TESTING.md)
 [![GPT-5 Powered](https://img.shields.io/badge/AI-GPT--5%20Powered-blue.svg)](https://openai.com)
 [![Next.js 15](https://img.shields.io/badge/Next.js-15-black.svg)](https://nextjs.org)
 
@@ -19,7 +19,8 @@ An intelligent T-SQL snippet management system designed specifically for Healthc
 - **Processing Speed**: ~1.3 minutes for 284KB files (6,097 lines)
 - **Compression**: Up to 98% size reduction through intelligent deduplication
 - **Scalability**: Handles 977+ SQL queries in a single analysis session
-- **Reliability**: 100% test pass rate with comprehensive validation
+- **Reliability**: 100% test pass rate (87/87 runnable tests) with comprehensive validation
+- **Test Suite**: 87 unit tests, 12 integration tests (require DB), E2E tests (Playwright)
 
 ## 🚀 Quick Start Guide
 
@@ -70,9 +71,13 @@ npm run dev
 ### 4. Verification
 ```bash
 # Run test suite to verify everything works
-npm test
+cd app
+yarn test
 
-# Should show: 12 passed (12) - 100% pass rate
+# Expected output:
+# ✓ Test Files  9 passed | 3 skipped (12)
+# ✓ Tests      87 passed | 12 skipped (99)
+# Note: Skipped tests require database configuration (see TESTING.md)
 ```
 
 Snipperdoodle is an intelligent system that transforms large, disorganized T-SQL scripts into a clean, reusable, and shareable **snippet library**. It uses AI to automatically analyze, extract, and generalize high-value code patterns, creating a curated repository that accelerates query development and promotes best practices.
@@ -105,7 +110,44 @@ Optional:
 - Enable fuzzy similarity (pg_trgm): `curl -X POST http://localhost:3000/api/admin/pgtrgm`
 - Edit normalization/dedupe rules: http://localhost:3000/admin/dedupe
 
-Testing: see TESTING.md for unit/e2e instructions.
+## 🧪 Testing
+
+Snipperdoodle has comprehensive test coverage with 100% pass rate for all runnable tests.
+
+### Test Suite Overview
+- **87 Unit Tests**: All passing ✅
+- **12 Integration Tests**: Require database (skipped by default)
+- **E2E Tests**: Run separately with Playwright
+
+### Running Tests
+```bash
+# Run all tests
+cd app && yarn test
+
+# Run specific test suite
+yarn test lib/storage/__tests__/storage-manager.test.ts
+yarn test lib/security/__tests__/file-security.test.ts
+yarn test lib/__tests__/rate-limit.test.ts
+
+# Run with coverage
+yarn test --coverage
+```
+
+### Integration Tests
+Integration tests are skipped by default. To enable them:
+
+```bash
+# 1. Configure test database
+export DATABASE_URL="postgresql://user:pass@localhost:5432/test_db"
+
+# 2. Setup schema
+npx prisma db push
+
+# 3. Remove skip conditions from test files
+# See TESTING.md for detailed instructions
+```
+
+See **[TESTING.md](./TESTING.md)** for comprehensive testing documentation.
 
 ## ✨ Features
 

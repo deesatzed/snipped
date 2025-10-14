@@ -205,3 +205,54 @@ export function getRateLimitStats() {
 if (typeof globalThis !== 'undefined') {
   setInterval(cleanupRateLimitStore, 5 * 60 * 1000);
 }
+
+// Test-compatible rate limit API
+interface RateLimitOptions {
+  interval: number;  // Time window in milliseconds
+  uniqueTokenPerInterval?: number;  // Not used but accepted for compatibility
+}
+
+interface RateLimitResult {
+  success: boolean;
+  remaining: number;
+  reset?: number;
+}
+
+export function rateLimit(options: RateLimitOptions) {
+  const store = new Map<string, RateLimitEntry>();
+  
+  return {
+    check: async (identifier: string, limit: number): Promise<RateLimitResult> => {
+      const now = Date.now();
+      let entry = store.get(identifier);
+      
+      // Create or reset entry if expired
+      if (!entry || now > entry.resetTime) {
+        entry = {
+          count: 0,
+          resetTime: now + options.interval
+        };
+        store.set(identifier, entry);
+      }
+      
+      // Check if limit exceeded
+      if (entry.count >= limit) {
+        return {
+          success: false,
+          remaining: 0,
+          reset: entry.resetTime
+        };
+      }
+      
+      // Increment and allow
+      entry.count++;
+      store.set(identifier, entry);
+      
+      return {
+        success: true,
+        remaining: limit - entry.count,
+        reset: entry.resetTime
+      };
+    }
+  };
+}

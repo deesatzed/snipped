@@ -5,7 +5,7 @@ import { splitSQLFile } from '@/lib/sql-splitter'
 import { logDebug, logError, logWarn } from '@/lib/logger'
 import { fileUploadSchema } from '@/lib/validation'
 import { validateSQLContent } from '@/lib/utils'
-import { validateFileContent, validateFileType, sanitizeFilename } from '@/lib/security/file-security'
+import { validateFileContentAsync, validateFileType, sanitizeFilename } from '@/lib/security/file-security'
 import { uploadRateLimit } from '@/lib/rate-limit'
 
 export const dynamic = 'force-dynamic'
@@ -54,7 +54,7 @@ async function handleUpload(request: NextRequest) {
     }
 
     // Perform deep content security analysis
-    const securityResult = await validateFileContent(file)
+    const securityResult = await validateFileContentAsync(file)
     if (!securityResult.isSafe) {
       const errorMessage = `File security check failed: ${securityResult.threats.join(', ')}`
       logError(new Error(errorMessage), {
