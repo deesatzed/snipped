@@ -1,0 +1,146 @@
+// Prisma schema for Snipperdoodle - Healthcare EHR T-SQL Snippet Librarian
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model Snippet {
+  id              String   @id @default(cuid())
+  title           String
+  content         String   @db.Text
+  fileName        String?
+  fileSize        Int?
+  sqlDialect      String   @default("SQL Server 2014")
+  analysisStatus  String   @default("pending") // pending, processing, completed, failed
+  purpose         String?  @db.Text
+  complexity      String?  @default("medium") // low, medium, high
+  aiAnalysis      Json?    // Store AI analysis results as JSON
+  viewCount       Int      @default(0)
+  lastViewed      DateTime @default(now())
+  uploadedAt      DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  // Relations
+  categories      SnippetCategory[]
+  tags            SnippetTag[]
+  knowledgeUnits  KnowledgeUnit[]
+  dkrSyncStatus   DKRSyncStatus?
+
+  @@map("snippets")
+}
+
+model Category {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  color       String   @default("#3B82F6")
+  icon        String   @default("code")
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  snippets SnippetCategory[]
+
+  @@map("categories")
+}
+
+model Tag {
+  id          String   @id @default(cuid())
+  name        String   @unique
+  description String?
+  color       String   @default("#10B981")
+  confidence  Float?   // AI confidence score (0-1)
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  // Relations
+  snippets SnippetTag[]
+
+  @@map("tags")
+}
+
+model SnippetCategory {
+  snippetId  String
+  categoryId String
+
+  snippet  Snippet  @relation(fields: [snippetId], references: [id], onDelete: Cascade)
+  category Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([snippetId, categoryId])
+  @@map("snippet_categories")
+}
+
+model SnippetTag {
+  snippetId String
+  tagId     String
+
+  snippet Snippet @relation(fields: [snippetId], references: [id], onDelete: Cascade)
+  tag     Tag     @relation(fields: [tagId], references: [id], onDelete: Cascade)
+
+  @@id([snippetId, tagId])
+  @@map("snippet_tags")
+}
+
+model AnalysisSession {
+  id            String   @id @default(cuid())
+  status        String   @default("pending") // pending, processing, completed, failed
+  totalSnippets Int      @default(0)
+  processed     Int      @default(0)
+  errors        Int      @default(0)
+  config        Json?    // Analysis configuration
+  createdAt     DateTime @default(now())
+  completedAt   DateTime?
+
+  @@map("analysis_sessions")
+}
+
+model Configuration {
+  id    String @id @default(cuid())
+  key   String @unique
+  value Json
+
+  @@map("configurations")
+}
+
+model KnowledgeUnit {
+  id           String   @id @default(cuid())
+  snippetId    String
+  kuId         String   @unique // DKR's internal KU ID
+  category     String   // Definition/Concept, Procedure, etc.
+  content      String   @db.Text
+  evidence     Json     // {snippets: [...], pages: [...], paths: [...]}
+  entities     Json     // [{name, type, id}, ...]
+  relations    Json     // [{subject, predicate, object}, ...]
+  confidence   Float    @default(0.0)
+  createdAt    DateTime @default(now())
+  updatedAt    DateTime @updatedAt
+
+  snippet Snippet @relation(fields: [snippetId], references: [id], onDelete: Cascade)
+
+  @@index([snippetId])
+  @@index([category])
+  @@index([confidence])
+  @@map("knowledge_units")
+}
+
+model DKRSyncStatus {
+  id            String   @id @default(cuid())
+  snippetId     String   @unique
+  status        String   @default("pending") // pending, processing, completed, failed
+  kuCount       Int      @default(0)
+  entityCount   Int      @default(0)
+  relationCount Int      @default(0)
+  avgConfidence Float?
+  errorMessage  String?  @db.Text
+  lastSyncedAt  DateTime?
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  snippet Snippet @relation(fields: [snippetId], references: [id], onDelete: Cascade)
+
+  @@map("dkr_sync_status")
+}

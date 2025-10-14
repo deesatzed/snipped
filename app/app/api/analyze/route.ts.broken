@@ -1,0 +1,386 @@
+
+import { NextRequest, NextResponse } from 'next/server'
+import { getStorageManager, prisma } from '@/lib/storage'
+import { logDebug, logError } from '@/lib/logger'
+
+export const dynamic = 'force-dynamic'
+
+export async function POST(request: NextRequest) {
+  let parsedSnippetId: string | undefined
+  try {
+    const { snippetId } = await request.json()
+    parsedSnippetId = snippetId
+
+    if (!snippetId) {
+      return NextResponse.json(
+        { error: 'Snippet ID is required' },
+        { status: 400 }
+      )
+    }
+
+    const storage = await getStorageManager()
+    
+    // Get the snippet
+    const snippet = await storage.getSnippet(snippetId)
+
+    if (!snippet) {
+      return NextResponse.json(
+        { error: 'Snippet not found' },
+        { status: 404 }
+      )
+    }
+
+    // Update status to analyzing
+    logDebug('Analyze: set status to analyzing', { snippetId })
+    await storage.updateSnippet(snippetId, { 
+      analysisStatus: 'analyzing' 
+    })
+
+    // Call LLM API for analysis
+    const analysisPrompt = `You are an expert SQL Server 2014 T-SQL analyst specializing in Healthcare EHR system healthcare database queries. 
+
+Analyze the following SQL snippet and categorize it according to these specific categories:
+
+CATEGORIES:
+- Session Options: SQL Server session configuration settings  
+- Parameters & Date Math: Date calculations and parameter definitions
+- Temp Table Lifecycle: Temporary table creation and management
+- ED Cohort CTE: Emergency Department cohort common table expressions
+- Order Filters: Order validation and filtering logic
+- Lab Results: Laboratory result queries and pivots
+- Flowsheet Data: Vital signs and flowsheet data extraction
+- Blood Pressure Analysis: Blood pressure parsing and hypotension detection
+- XML String Aggregation: String concatenation using XML PATH
+- Sepsis Scoring: Sepsis detection and scoring algorithms
+- Demographics: Patient demographics and insurance data
+- Data Retrieval: Basic SELECT statements and data fetching
+- Data Manipulation: INSERT, UPDATE, DELETE operations
+- Reporting: Report generation and aggregation queries
+
+SQL SNIPPET:
+${snippet.content}
+
+Analyze and respond in JSON format with this exact structure:
+{
+  "primaryCategory": "Most relevant category name",
+  "secondaryCategory": "Second most relevant category (if applicable)",
+  "purpose": "Brief description of what this query does",
+  "complexity": "Simple, Moderate, or Complex",
+  "tags": ["relevant", "tags", "based", "on", "content"],
+  "confidence": 0.85,
+  "explanation": "Brief explanation of the analysis",
+  "sqlElements": {
+    "tables": ["table1", "table2"],
+    "functions": ["function1", "function2"], 
+    "keywords": ["SELECT", "JOIN", "WHERE"],
+    "joins": ["INNER JOIN", "LEFT JOIN"]
+  }
+}
+
+Focus on SQL Server 2014 specific patterns like STUFF/XML PATH for concatenation, window functions with explicit frames, and Healthcare EHR system table patterns if present. Respond with raw JSON only.`
+
+    const mapReasoning = (v?: string): 'minimal' | 'medium' | 'high' => {
+      if (!v) return 'high'
+      const s = v.toLowerCase()
+      if (s === 'low' || s === 'minimal') return 'minimal'
+      if (s === 'medium') return 'medium'
+      return 'high'
+    }
+
+    async function startLLMStream(preferredModel?: string) {
+      const payload: any = {
+        model: preferredModel || process.env.LLM_MODEL || 'gpt-5',
+        messages: [{ role: 'user', content: analysisPrompt }],
+        stream: true,
+        max_tokens: 1000,
+        reasoning_effort: mapReasoning(process.env.GPT5_REASONING || 'medium'),
+      }
+      // Try JSON schema; some models may not support it. We'll add it first, and fallback later if needed.
+      payload.response_format = {
+        type: 'json_schema',
+        json_schema: {
+          name: 'sql_analysis',
+          strict: true,
+          schema: {
+            type: 'object',
+            properties: {
+              primaryCategory: { type: 'string' },
+              secondaryCategory: { type: 'string' },
+              purpose: { type: 'string' },
+              complexity: { type: 'string', enum: ['Simple', 'Moderate', 'Complex'] },
+              tags: { type: 'array', items: { type: 'string' } },
+              confidence: { type: 'number' },
+              explanation: { type: 'string' },
+              sqlElements: {
+                type: 'object',
+                properties: {
+                  tables: { type: 'array', items: { type: 'string' } },
+                  functions: { type: 'array', items: { type: 'string' } },
+                  keywords: { type: 'array', items: { type: 'string' } },
+                  joins: { type: 'array', items: { type: 'string' } },
+                },
+                additionalProperties: false,
+              },
+            },
+            required: ['primaryCategory', 'purpose', 'complexity', 'tags', 'confidence'],
+            additionalProperties: true,
+          },
+        },
+      }
+
+      const res = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`,
+        },
+        body: JSON.stringify(payload),
+      })
+      return res
+    }
+
+    // Attempt with configured/preferred model first
+    let usedModel = process.env.LLM_MODEL || 'gpt-5'
+    logDebug('Analyze: calling LLM', { model: usedModel, snippetId })
+    let response = await startLLMStream(usedModel)
+    // Fallback if not found/unsupported
+    if (!response.ok && (response.status === 404 || response.status === 400)) {
+      // Retry without response_format and with a widely-available model
+      const fallbackModel = process.env.FALLBACK_LLM_MODEL || 'gpt-4o-mini'
+      logDebug('Analyze: LLM fallback triggered', { from: usedModel, to: fallbackModel, status: response.status, snippetId })
+      const payload: any = {
+        model: fallbackModel,
+        messages: [{ role: 'user', content: analysisPrompt }],
+        stream: true,
+        max_tokens: 1000,
+      }
+      response = await fetch('https://api.openai.com/v1/chat/completions', {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          'Authorization': `Bearer ${process.env.OPENAI_API_KEY}`,
+        },
+        body: JSON.stringify(payload),
+      })
+      usedModel = fallbackModel
+    }
+
+    if (!response.ok) {
+      logError(new Error(`LLM API error: ${response.status}`), { snippetId, usedModel, stage: 'llm_call' })
+      throw new Error(`LLM API error: ${response.status}`)
+    }
+
+    // Create streaming response
+    const stream = new ReadableStream({
+      async start(controller) {
+        const reader = response.body?.getReader()
+        const decoder = new TextDecoder()
+        const encoder = new TextEncoder()
+        let buffer = ''
+        let partialRead = ''
+
+        try {
+          // Send initial info (effective model)
+          controller.enqueue(encoder.encode(`data: ${JSON.stringify({ status: 'starting', model: usedModel })}\n\n`))
+          while (true) {
+            const { done, value } = await reader?.read() ?? { done: true, value: undefined }
+            if (done) break
+
+            partialRead += decoder.decode(value, { stream: true })
+            let lines = partialRead.split('\n')
+            partialRead = lines.pop() || ''
+
+            for (const line of lines) {
+              if (line.includes('data:')) {
+                const segments = line.split('data: ').filter(Boolean)
+                for (const data of segments) {
+                  if (data === '[DONE]') {
+                  // Parse and save the complete analysis
+                  try {
+                    // Some models may wrap JSON in Markdown code fences. Strip them and parse robustly.
+                    let cleaned = buffer.trim()
+                    cleaned = cleaned.replace(/```json\s*/gi, '').replace(/```/g, '').trim()
+                    // If still not valid, try to extract the first {...} block
+                    let analysisResult: any
+                    try {
+                      analysisResult = JSON.parse(cleaned)
+                    } catch {
+                      const start = cleaned.indexOf('{')
+                      const end = cleaned.lastIndexOf('}')
+                      if (start >= 0 && end > start) {
+                        analysisResult = JSON.parse(cleaned.slice(start, end + 1))
+                      } else {
+                        throw new Error('Model did not return JSON')
+                      }
+                    }
+
+                    // Save analysis result to database (using aiAnalysis instead of analysisResult)
+                    await storage.updateSnippet(snippetId, {
+                      analysisStatus: 'completed',
+                      purpose: analysisResult?.purpose,
+                      complexity: analysisResult?.complexity
+                    })
+
+                    // Store full analysis in aiAnalysis field
+                    await prisma.snippet.update({
+                      where: { id: snippetId },
+                      data: { aiAnalysis: analysisResult }
+                    })
+
+                    // Optimized and race-condition-proof category/tag handling
+                    const [existingCategories, existingTags] = await Promise.all([
+                      storage.getCategories(),
+                      storage.getTags(),
+                    ])
+
+                    const categoryMap = new Map(existingCategories.map((c) => [c.name, c]))
+                    const tagMap = new Map(existingTags.map((t) => [t.name, t]))
+
+                    // Handle primary category
+                    if (analysisResult?.primaryCategory) {
+                      let category = categoryMap.get(analysisResult.primaryCategory)
+
+                      if (!category) {
+                        try {
+                          category = await storage.createCategory({
+                            name: analysisResult.primaryCategory,
+                            color: '#6B7280',
+                            icon: 'Database',
+                          })
+                        } catch (error) {
+                          // Handle race condition: if creation failed, another process likely created it.
+                          logDebug('Failed to create category, fetching again.', { error })
+                          const currentCategories = await storage.getCategories()
+                          category = currentCategories.find(c => c.name === analysisResult.primaryCategory)
+                        }
+                      }
+
+                      if (category) {
+                        await storage.addSnippetCategory(
+                          snippetId,
+                          category.id,
+                          analysisResult.confidence
+                        )
+                      }
+                    }
+
+                    // Handle tags
+                    if (analysisResult?.tags?.length) {
+                      for (const tagName of analysisResult.tags) {
+                        let tag = tagMap.get(tagName)
+
+                        if (!tag) {
+                          try {
+                            tag = await storage.createTag({
+                              name: tagName,
+                              color: '#10B981',
+                            })
+                          } catch (error) {
+                            // Handle race condition
+                            logDebug('Failed to create tag, fetching again.', { error })
+                            const currentTags = await storage.getTags()
+                            tag = currentTags.find(t => t.name === tagName)
+                          }
+                        }
+
+                        if (tag) {
+                          await storage.addSnippetTag(
+                            snippetId,
+                            tag.id,
+                            analysisResult.confidence
+                          )
+                        }
+                      }
+                    }
+                    }
+
+                    // Send completion message
+                    const finalData = JSON.stringify({
+                      status: 'completed',
+                      model: usedModel,
+                      result: analysisResult,
+                    })
+                    controller.enqueue(encoder.encode(`data: ${finalData}\n\n`))
+                  } catch (error) {
+                    logError(error, { msg: 'Error processing analysis result', snippetId, usedModel })
+                    await prisma.snippet.update({
+                      where: { id: snippetId },
+                      data: { 
+                        analysisStatus: 'failed',
+                        aiAnalysis: { error: (error as any)?.message || 'Invalid JSON returned by model', raw: buffer }
+                      }
+                    })
+                    
+                    const errorData = JSON.stringify({
+                      status: 'error',
+                      message: 'Failed to process analysis result'
+                    })
+                    controller.enqueue(encoder.encode(`data: ${errorData}\n\n`))
+                  }
+                    return
+                  }
+                  try {
+                    const parsed = JSON.parse(data)
+                    buffer += parsed?.choices?.[0]?.delta?.content || ''
+
+                    const progressData = JSON.stringify({
+                      status: 'processing',
+                      message: 'Analyzing SQL content...',
+                      model: usedModel,
+                      progress: Math.min(Math.floor(buffer.length / 10), 90)
+                    })
+                    controller.enqueue(encoder.encode(`data: ${progressData}\n\n`))
+                  } catch (e) {
+                    // Skip invalid JSON segments
+                  }
+                }
+              }
+            }
+          }
+        } catch (error: any) {
+          logError(error, { msg: 'Stream error', snippetId, usedModel })
+          await prisma.snippet.update({
+            where: { id: snippetId },
+            data: { 
+              analysisStatus: 'failed',
+              aiAnalysis: { error: error?.message || 'Analysis failed during streaming', model: usedModel, at: new Date().toISOString() }
+            }
+          })
+          
+          const errorData = JSON.stringify({
+            status: 'error',
+            message: error?.message || 'Analysis failed'
+          })
+          controller.enqueue(encoder.encode(`data: ${errorData}\n\n`))
+        } finally {
+          controller.close()
+        }
+      },
+    })
+
+    return new Response(stream, {
+      headers: {
+        'Content-Type': 'text/plain; charset=utf-8',
+        'Cache-Control': 'no-cache',
+        'Connection': 'keep-alive',
+      },
+    })
+
+  } catch (error: any) {
+    logError(error, { msg: 'Analysis error', snippetId: parsedSnippetId })
+    // Update snippet status to failed. Note: request body may have been consumed already, so rely on earlier parsed values if possible.
+    try {
+      if (parsedSnippetId) {
+        const storage = await getStorageManager()
+        await prisma.snippet.update({ where: { id: parsedSnippetId }, data: { analysisStatus: 'failed', aiAnalysis: { error: error?.message || 'Analysis failed', at: new Date().toISOString() } } })
+      }
+    } catch (jsonError) {
+      logError(jsonError, { msg: 'Error updating snippet status', snippetId: parsedSnippetId })
+    }
+
+    return NextResponse.json(
+      { error: error?.message || 'Analysis failed' },
+      { status: 500 }
+    )
+  }
+}

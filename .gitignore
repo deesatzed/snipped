@@ -1,0 +1,147 @@
+# DKR Integration - Snipperdoodle Project
+# Generated: 2025-10-14
+
+# ============================================
+# Dependencies
+# ============================================
+node_modules/
+.pnp
+.pnp.js
+
+# Python dependencies (DKR service)
+deterministic_knowledge_retrieval/.venv/
+deterministic_knowledge_retrieval/venv/
+deterministic_knowledge_retrieval/__pycache__/
+deterministic_knowledge_retrieval/**/__pycache__/
+deterministic_knowledge_retrieval/*.pyc
+deterministic_knowledge_retrieval/**/*.pyc
+deterministic_knowledge_retrieval/.pytest_cache/
+deterministic_knowledge_retrieval/**/.pytest_cache/
+
+# Conda environments
+.conda/
+*.egg-info/
+
+# ============================================
+# Environment Variables (CRITICAL - DO NOT COMMIT)
+# ============================================
+.env
+.env.local
+.env.development.local
+.env.test.local
+.env.production.local
+app/.env
+app/.env.local
+deterministic_knowledge_retrieval/.env
+
+# ============================================
+# Next.js / Build Outputs
+# ============================================
+.next/
+out/
+build/
+dist/
+.vercel
+.turbo
+
+# ============================================
+# Testing
+# ============================================
+coverage/
+.nyc_output
+*.lcov
+test-results/
+playwright-report/
+
+# ============================================
+# Logs
+# ============================================
+logs/
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+lerna-debug.log*
+.pnpm-debug.log*
+
+# ============================================
+# Database
+# ============================================
+*.db
+*.sqlite
+*.sqlite3
+app/prisma/*.db
+app/prisma/*.db-journal
+
+# LanceDB (DKR vector database)
+deterministic_knowledge_retrieval/lancedb/
+deterministic_knowledge_retrieval/**/*.lance
+
+# ============================================
+# Uploads / Runtime Files
+# ============================================
+uploads/
+app/uploads/
+*.sql.bak
+*.sql.tmp
+
+# ============================================
+# IDE / Editor
+# ============================================
+.vscode/
+.idea/
+*.swp
+*.swo
+*~
+.DS_Store
+*.sublime-project
+*.sublime-workspace
+
+# ============================================
+# OS Files
+# ============================================
+.DS_Store
+.DS_Store?
+._*
+.Spotlight-V100
+.Trashes
+ehthumbs.db
+Thumbs.db
+desktop.ini
+
+# ============================================
+# TypeScript
+# ============================================
+*.tsbuildinfo
+next-env.d.ts
+
+# ============================================
+# Misc
+# ============================================
+.cache/
+.temp/
+.tmp/
+*.pid
+*.seed
+*.pid.lock
+
+# ============================================
+# DKR Specific
+# ============================================
+# DKR generated files
+deterministic_knowledge_retrieval/output/
+deterministic_knowledge_retrieval/data/processed/
+deterministic_knowledge_retrieval/models/
+deterministic_knowledge_retrieval/.lance/
+
+# AJ Packs (if generated locally)
+deterministic_knowledge_retrieval/aj_packs/
+deterministic_knowledge_retrieval/**/*.ajpack
+
+# ============================================
+# Keep These Files (Exceptions)
+# ============================================
+!.gitkeep
+!.env.example
+!app/.env.example
+!deterministic_knowledge_retrieval/.env.example
