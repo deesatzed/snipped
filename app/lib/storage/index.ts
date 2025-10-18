@@ -72,7 +72,7 @@ class StorageManager {
 
   async createSnippet(data: SnippetCreateData) {
     try {
-      const snippet = await prisma.snippet.create({
+      const snippet = await prisma.snippets.create({
         data: {
           title: data.title,
           content: data.content,
@@ -132,14 +132,14 @@ class StorageManager {
         orderBy.uploadedAt = sortOrder;
       }
 
-      const snippets = await prisma.snippet.findMany({
+      const snippets = await prisma.snippets.findMany({
         where,
         include: {
-          categories: {
-            include: { category: true }
+          snippet_categories: {
+            include: { categories: true }
           },
-          tags: {
-            include: { tag: true }
+          snippet_tags: {
+            include: { tags: true }
           }
         },
         orderBy,
@@ -157,21 +157,21 @@ class StorageManager {
 
   async getSnippet(id: string) {
     try {
-      const snippet = await prisma.snippet.findUnique({
+      const snippet = await prisma.snippets.findUnique({
         where: { id },
         include: {
-          categories: {
-            include: { category: true }
+          snippet_categories: {
+            include: { categories: true }
           },
-          tags: {
-            include: { tag: true }
+          snippet_tags: {
+            include: { tags: true }
           }
         }
       });
 
       if (snippet) {
         // Increment view count
-        await prisma.snippet.update({
+        await prisma.snippets.update({
           where: { id },
           data: {
             viewCount: { increment: 1 },
@@ -189,7 +189,7 @@ class StorageManager {
 
   async updateSnippet(id: string, data: Partial<SnippetCreateData>) {
     try {
-      const snippet = await prisma.snippet.update({
+      const snippet = await prisma.snippets.update({
         where: { id },
         data,
       });
@@ -204,7 +204,7 @@ class StorageManager {
 
   async deleteSnippet(id: string) {
     try {
-      await prisma.snippet.delete({
+      await prisma.snippets.delete({
         where: { id },
       });
 
@@ -273,7 +273,7 @@ class StorageManager {
 
   async addSnippetCategory(snippetId: string, categoryId: string, confidence?: number) {
     try {
-      await prisma.snippetCategory.create({
+      await prisma.snippetsCategory.create({
         data: {
           snippetId,
           categoryId
@@ -294,7 +294,7 @@ class StorageManager {
 
   async addSnippetTag(snippetId: string, tagId: string, confidence?: number) {
     try {
-      await prisma.snippetTag.create({
+      await prisma.snippetsTag.create({
         data: {
           snippetId,
           tagId
@@ -335,15 +335,16 @@ class StorageManager {
   // Export/Import methods for backup/restore
   async exportData() {
     try {
-      const snippets = await prisma.snippet.findMany({
+      const snippets = await prisma.snippets.findMany({
         include: {
-          categories: { include: { category: true } },
-          tags: { include: { tag: true } }
+          snippet_categories: { include: { categories: true } },
+          snippet_tags: { include: { tags: true } }
         }
       });
-      const categories = await prisma.category.findMany();
-      const tags = await prisma.tag.findMany();
-      const config = await prisma.configuration.findMany();
+      const categories = await prisma.categories.findMany();
+      const tags = await prisma.tags.findMany();
+      // Note: configuration table doesn't exist in current schema
+      const config: any[] = [];
 
       return {
         snippets,

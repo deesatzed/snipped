@@ -18,6 +18,17 @@ deterministic_knowledge_retrieval/**/*.pyc
 deterministic_knowledge_retrieval/.pytest_cache/
 deterministic_knowledge_retrieval/**/.pytest_cache/
 
+# Python agent service
+python-agent-service/.venv/
+python-agent-service/venv/
+python-agent-service/__pycache__/
+python-agent-service/**/__pycache__/
+python-agent-service/*.pyc
+python-agent-service/**/*.pyc
+python-agent-service/.pytest_cache/
+python-agent-service/**/.pytest_cache/
+python-agent-service/processed_snippets.json
+
 # Conda environments
 .conda/
 *.egg-info/

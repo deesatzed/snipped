@@ -8,7 +8,7 @@ services:
       POSTGRES_USER: snipper
       POSTGRES_PASSWORD: snipperpass
     ports:
-      - "5432:5432"
+      - "5433:5432"
     volumes:
       - postgres_data:/var/lib/postgresql/data
     healthcheck:
@@ -86,6 +86,25 @@ services:
       - /app/node_modules
       - uploads:/app/uploads
     command: sh -c "npx prisma generate && npx prisma db push && yarn dev"
+
+  agent-service:
+    build:
+      context: ./python-agent-service
+      dockerfile: Dockerfile
+    environment:
+      ENABLE_REPAIRS: "True"
+      LOG_LEVEL: INFO
+    ports:
+      - "8001:8000"
+    volumes:
+      - ./python-agent-service:/app
+      - ./uploads:/app/uploads
+    healthcheck:
+      test: ["CMD", "curl", "-f", "http://localhost:8000/health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+    command: uvicorn main:app --host 0.0.0.0 --port 8000
 
 volumes:
   postgres_data:
