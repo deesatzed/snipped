@@ -1,0 +1,431 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>ClipMind - Clipboard History</title>
+  <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <style>
+    [x-cloak] { display: none !important; }
+    
+    .clip-entry:hover {
+      @apply bg-gray-50;
+    }
+    
+    .quick-access {
+      position: fixed;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+      max-width: 600px;
+      width: 90%;
+      max-height: 70vh;
+      overflow: hidden;
+      box-shadow: 0 25px 50px -12px rgba(0, 0, 0, 0.25);
+    }
+    
+    .syntax-highlight {
+      font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+      font-size: 0.875rem;
+    }
+  </style>
+</head>
+<body class="bg-gray-100" x-data="clipboardApp()" @keydown.window="handleKeyboard($event)">
+  
+  <!-- Quick Access Overlay (Cmd+Shift+V) -->
+  <div
+    x-show="quickAccessOpen"
+    x-cloak
+    x-transition.opacity
+    class="fixed inset-0 bg-black bg-opacity-50 z-50"
+    @click="quickAccessOpen = false"
+  >
+    <div
+      class="quick-access bg-white rounded-lg"
+      @click.stop
+    >
+      <!-- Search Bar -->
+      <div class="p-4 border-b">
+        <input
+          x-ref="searchInput"
+          x-model="searchQuery"
+          @input="searchClipboard"
+          type="text"
+          placeholder="Search clipboard history... (Cmd+Shift+V)"
+          class="w-full px-4 py-2 border rounded-lg focus:ring-2 focus:ring-blue-500 focus:outline-none"
+          autofocus
+        >
+      </div>
+
+      <!-- Results -->
+      <div class="overflow-y-auto" style="max-height: calc(70vh - 80px);">
+        <template x-for="(entry, index) in filteredEntries" :key="entry.id">
+          <div
+            @click="selectEntry(entry)"
+            :class="{'bg-blue-50': selectedIndex === index}"
+            class="clip-entry p-4 border-b cursor-pointer transition"
+          >
+            <!-- Header -->
+            <div class="flex items-center justify-between mb-2">
+              <div class="flex items-center space-x-2">
+                <!-- Type Badge -->
+                <span
+                  :class="{
+                    'bg-blue-100 text-blue-800': entry.contentType === 'code',
+                    'bg-green-100 text-green-800': entry.contentType === 'link',
+                    'bg-purple-100 text-purple-800': entry.contentType === 'text',
+                    'bg-red-100 text-red-800': entry.containsSensitive,
+                  }"
+                  class="px-2 py-1 rounded text-xs font-medium"
+                  x-text="entry.contentType"
+                ></span>
+
+                <!-- Language Badge -->
+                <span
+                  x-show="entry.detectedLanguage"
+                  class="px-2 py-1 rounded text-xs font-medium bg-gray-100 text-gray-700"
+                  x-text="entry.detectedLanguage"
+                ></span>
+
+                <!-- Repetitive Badge -->
+                <span
+                  x-show="entry.isRepetitive"
+                  class="px-2 py-1 rounded text-xs font-medium bg-yellow-100 text-yellow-800"
+                >
+                  ⭐ Repetitive (×<span x-text="entry.copyCount"></span>)
+                </span>
+
+                <!-- Security Warning -->
+                <span
+                  x-show="entry.containsSensitive"
+                  class="px-2 py-1 rounded text-xs font-medium bg-red-100 text-red-800"
+                >
+                  ⚠️ Sensitive
+                </span>
+              </div>
+
+              <!-- Timestamp -->
+              <span class="text-xs text-gray-500" x-text="formatTime(entry.createdAt)"></span>
+            </div>
+
+            <!-- Content Preview -->
+            <div
+              :class="{'syntax-highlight': entry.contentType === 'code'}"
+              class="text-sm text-gray-700 truncate"
+              x-text="entry.content.substring(0, 200)"
+            ></div>
+
+            <!-- Stats -->
+            <div class="flex items-center space-x-4 mt-2 text-xs text-gray-500">
+              <span><span x-text="entry.charCount"></span> chars</span>
+              <span x-show="entry.pasteCount > 0">Pasted <span x-text="entry.pasteCount"></span>×</span>
+              <span x-show="entry.appSource" x-text="'From: ' + entry.appSource"></span>
+            </div>
+          </div>
+        </template>
+
+        <!-- Empty State -->
+        <div x-show="filteredEntries.length === 0" class="p-8 text-center text-gray-500">
+          <p>No clipboard entries found</p>
+          <p class="text-sm mt-2">Copy something to get started</p>
+        </div>
+      </div>
+
+      <!-- Footer -->
+      <div class="p-3 border-t bg-gray-50 text-xs text-gray-600 flex justify-between">
+        <div>
+          <kbd class="px-2 py-1 bg-white border rounded">↑↓</kbd> Navigate
+          <kbd class="px-2 py-1 bg-white border rounded ml-2">Enter</kbd> Paste
+          <kbd class="px-2 py-1 bg-white border rounded ml-2">Esc</kbd> Close
+        </div>
+        <div x-text="filteredEntries.length + ' results'"></div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Main UI -->
+  <div class="container mx-auto p-8">
+    <div class="bg-white rounded-lg shadow-lg p-6">
+      <!-- Header -->
+      <div class="flex items-center justify-between mb-6">
+        <div>
+          <h1 class="text-3xl font-bold text-gray-800">📋 ClipMind</h1>
+          <p class="text-gray-600 mt-1">Intelligent Clipboard History & Snippet Manager</p>
+        </div>
+        <div class="text-right">
+          <div class="text-sm text-gray-600">Press <kbd class="px-2 py-1 bg-gray-100 border rounded">Cmd+Shift+V</kbd></div>
+          <div class="text-sm text-gray-600 mt-1">for quick access</div>
+        </div>
+      </div>
+
+      <!-- Stats -->
+      <div class="grid grid-cols-4 gap-4 mb-6">
+        <div class="bg-blue-50 p-4 rounded-lg">
+          <div class="text-2xl font-bold text-blue-600" x-text="stats.total"></div>
+          <div class="text-sm text-blue-800">Total Copies</div>
+        </div>
+        <div class="bg-green-50 p-4 rounded-lg">
+          <div class="text-2xl font-bold text-green-600" x-text="stats.code"></div>
+          <div class="text-sm text-green-800">Code Snippets</div>
+        </div>
+        <div class="bg-purple-50 p-4 rounded-lg">
+          <div class="text-2xl font-bold text-purple-600" x-text="stats.repetitive"></div>
+          <div class="text-sm text-purple-800">Repetitive</div>
+        </div>
+        <div class="bg-red-50 p-4 rounded-lg">
+          <div class="text-2xl font-bold text-red-600" x-text="stats.sensitive"></div>
+          <div class="text-sm text-red-800">Sensitive</div>
+        </div>
+      </div>
+
+      <!-- Filters -->
+      <div class="flex space-x-2 mb-4">
+        <button
+          @click="filter = 'all'"
+          :class="{'bg-blue-500 text-white': filter === 'all', 'bg-gray-100': filter !== 'all'}"
+          class="px-4 py-2 rounded-lg transition"
+        >
+          All
+        </button>
+        <button
+          @click="filter = 'code'"
+          :class="{'bg-blue-500 text-white': filter === 'code', 'bg-gray-100': filter !== 'code'}"
+          class="px-4 py-2 rounded-lg transition"
+        >
+          Code
+        </button>
+        <button
+          @click="filter = 'text'"
+          :class="{'bg-blue-500 text-white': filter === 'text', 'bg-gray-100': filter !== 'text'}"
+          class="px-4 py-2 rounded-lg transition"
+        >
+          Text
+        </button>
+        <button
+          @click="filter = 'link'"
+          :class="{'bg-blue-500 text-white': filter === 'link', 'bg-gray-100': filter !== 'link'}"
+          class="px-4 py-2 rounded-lg transition"
+        >
+          Links
+        </button>
+        <button
+          @click="filter = 'repetitive'"
+          :class="{'bg-blue-500 text-white': filter === 'repetitive', 'bg-gray-100': filter !== 'repetitive'}"
+          class="px-4 py-2 rounded-lg transition"
+        >
+          Repetitive
+        </button>
+      </div>
+
+      <!-- Clipboard History -->
+      <div class="space-y-2">
+        <template x-for="entry in displayedEntries" :key="entry.id">
+          <div class="clip-entry border rounded-lg p-4">
+            <div class="flex items-start justify-between">
+              <div class="flex-1">
+                <div class="flex items-center space-x-2 mb-2">
+                  <span
+                    :class="{
+                      'bg-blue-100 text-blue-800': entry.contentType === 'code',
+                      'bg-green-100 text-green-800': entry.contentType === 'link',
+                      'bg-purple-100 text-purple-800': entry.contentType === 'text',
+                    }"
+                    class="px-2 py-1 rounded text-xs font-medium"
+                    x-text="entry.contentType"
+                  ></span>
+                  <span
+                    x-show="entry.detectedLanguage"
+                    class="px-2 py-1 rounded text-xs font-medium bg-gray-100"
+                    x-text="entry.detectedLanguage"
+                  ></span>
+                  <span x-show="entry.isRepetitive" class="text-xs text-yellow-600">
+                    ⭐ Copied <span x-text="entry.copyCount"></span>×
+                  </span>
+                  <span x-show="entry.containsSensitive" class="text-xs text-red-600">
+                    ⚠️ Sensitive
+                  </span>
+                </div>
+                <pre
+                  :class="{'syntax-highlight bg-gray-50 p-2 rounded': entry.contentType === 'code'}"
+                  class="text-sm whitespace-pre-wrap break-words"
+                  x-text="entry.content"
+                ></pre>
+              </div>
+              <div class="ml-4 flex flex-col space-y-2">
+                <button
+                  @click="copyToClipboard(entry.content)"
+                  class="px-3 py-1 bg-blue-500 text-white rounded text-sm hover:bg-blue-600"
+                >
+                  Copy
+                </button>
+                <button
+                  x-show="entry.isRepetitive"
+                  @click="createSnippet(entry)"
+                  class="px-3 py-1 bg-green-500 text-white rounded text-sm hover:bg-green-600"
+                >
+                  Snippet
+                </button>
+              </div>
+            </div>
+            <div class="mt-2 text-xs text-gray-500">
+              <span x-text="formatTime(entry.createdAt)"></span>
+            </div>
+          </div>
+        </template>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    function clipboardApp() {
+      return {
+        entries: [],
+        filteredEntries: [],
+        displayedEntries: [],
+        quickAccessOpen: false,
+        searchQuery: '',
+        filter: 'all',
+        selectedIndex: 0,
+        stats: {
+          total: 0,
+          code: 0,
+          repetitive: 0,
+          sensitive: 0,
+        },
+
+        init() {
+          this.loadClipboard();
+          this.startPolling();
+        },
+
+        async loadClipboard() {
+          try {
+            const response = await fetch('/api/clipboard?limit=100');
+            const data = await response.json();
+            this.entries = data.entries;
+            this.filteredEntries = this.entries;
+            this.applyFilter();
+            this.updateStats();
+          } catch (error) {
+            console.error('Error loading clipboard:', error);
+          }
+        },
+
+        startPolling() {
+          setInterval(() => this.loadClipboard(), 5000);
+        },
+
+        applyFilter() {
+          if (this.filter === 'all') {
+            this.displayedEntries = this.filteredEntries;
+          } else if (this.filter === 'repetitive') {
+            this.displayedEntries = this.filteredEntries.filter(e => e.isRepetitive);
+          } else {
+            this.displayedEntries = this.filteredEntries.filter(e => e.contentType === this.filter);
+          }
+        },
+
+        searchClipboard() {
+          if (!this.searchQuery) {
+            this.filteredEntries = this.entries;
+          } else {
+            this.filteredEntries = this.entries.filter(e =>
+              e.content.toLowerCase().includes(this.searchQuery.toLowerCase())
+            );
+          }
+          this.selectedIndex = 0;
+        },
+
+        handleKeyboard(event) {
+          // Cmd+Shift+V
+          if (event.metaKey && event.shiftKey && event.key === 'v') {
+            event.preventDefault();
+            this.quickAccessOpen = !this.quickAccessOpen;
+            if (this.quickAccessOpen) {
+              this.$nextTick(() => this.$refs.searchInput?.focus());
+            }
+          }
+
+          if (!this.quickAccessOpen) return;
+
+          // Escape
+          if (event.key === 'Escape') {
+            this.quickAccessOpen = false;
+          }
+
+          // Arrow navigation
+          if (event.key === 'ArrowDown') {
+            event.preventDefault();
+            this.selectedIndex = Math.min(this.selectedIndex + 1, this.filteredEntries.length - 1);
+          }
+          if (event.key === 'ArrowUp') {
+            event.preventDefault();
+            this.selectedIndex = Math.max(this.selectedIndex - 1, 0);
+          }
+
+          // Enter to select
+          if (event.key === 'Enter' && this.filteredEntries[this.selectedIndex]) {
+            this.selectEntry(this.filteredEntries[this.selectedIndex]);
+          }
+        },
+
+        selectEntry(entry) {
+          this.copyToClipboard(entry.content);
+          this.quickAccessOpen = false;
+        },
+
+        async copyToClipboard(text) {
+          try {
+            await navigator.clipboard.writeText(text);
+            console.log('Copied to clipboard');
+          } catch (error) {
+            console.error('Failed to copy:', error);
+          }
+        },
+
+        async createSnippet(entry) {
+          const trigger = prompt('Enter snippet trigger (e.g., "sqid"):');
+          if (!trigger) return;
+
+          try {
+            await fetch('/api/clipboard/snippets', {
+              method: 'POST',
+              headers: { 'Content-Type': 'application/json' },
+              body: JSON.stringify({
+                trigger,
+                template: entry.content,
+                category: entry.contentType,
+                language: entry.detectedLanguage,
+                sourceClipboardId: entry.id,
+                autoGenerated: false,
+              }),
+            });
+            alert('Snippet created!');
+          } catch (error) {
+            console.error('Error creating snippet:', error);
+          }
+        },
+
+        updateStats() {
+          this.stats.total = this.entries.length;
+          this.stats.code = this.entries.filter(e => e.contentType === 'code').length;
+          this.stats.repetitive = this.entries.filter(e => e.isRepetitive).length;
+          this.stats.sensitive = this.entries.filter(e => e.containsSensitive).length;
+        },
+
+        formatTime(timestamp) {
+          const date = new Date(timestamp);
+          const now = new Date();
+          const diff = now - date;
+          
+          if (diff < 60000) return 'Just now';
+          if (diff < 3600000) return Math.floor(diff / 60000) + 'm ago';
+          if (diff < 86400000) return Math.floor(diff / 3600000) + 'h ago';
+          return Math.floor(diff / 86400000) + 'd ago';
+        }
+      }
+    }
+  </script>
+</body>
+</html>

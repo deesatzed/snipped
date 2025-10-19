@@ -1,0 +1,25 @@
+# Development Dockerfile with hot reload
+FROM node:20-alpine
+
+WORKDIR /app
+
+# Install dependencies
+RUN apk add --no-cache libc6-compat openssl
+
+# Copy package files
+COPY package.json package-lock.json* ./
+
+# Install all dependencies (including dev)
+RUN npm install
+
+# Copy application code
+COPY . .
+
+# Generate Prisma Client
+RUN npx prisma generate --schema=./schemas/prisma-schema.prisma
+
+# Expose port
+EXPOSE 3000
+
+# Development command (with hot reload)
+CMD ["npm", "run", "dev"]

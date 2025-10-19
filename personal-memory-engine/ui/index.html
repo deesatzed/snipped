@@ -1,0 +1,84 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Personal Memory Engine</title>
+    <script defer src="https://cdn.jsdelivr.net/npm/alpinejs@3.x.x/dist/cdn.min.js"></script>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="styles.css">
+</head>
+<body class="bg-gray-50 min-h-screen">
+    <div x-data="memoryApp()" x-init="init()" class="container mx-auto px-4 py-8 max-w-7xl">
+        
+        <!-- Header -->
+        <header class="mb-8">
+            <div class="flex items-center justify-between">
+                <div>
+                    <h1 class="text-4xl font-bold text-gray-900 flex items-center gap-3">
+                        <i class="fas fa-brain text-purple-600"></i>
+                        Personal Memory Engine
+                    </h1>
+                    <p class="text-gray-600 mt-2">Transform your thoughts into searchable patterns</p>
+                </div>
+                <div class="flex gap-4">
+                    <button @click="currentView = 'create'" 
+                            :class="currentView === 'create' ? 'bg-purple-600 text-white' : 'bg-white text-gray-700'"
+                            class="px-4 py-2 rounded-lg shadow-sm hover:shadow-md transition">
+                        <i class="fas fa-plus mr-2"></i>New Memory
+                    </button>
+                    <button @click="currentView = 'list'" 
+                            :class="currentView === 'list' ? 'bg-purple-600 text-white' : 'bg-white text-gray-700'"
+                            class="px-4 py-2 rounded-lg shadow-sm hover:shadow-md transition">
+                        <i class="fas fa-list mr-2"></i>All Memories
+                    </button>
+                    <button @click="currentView = 'insights'" 
+                            :class="currentView === 'insights' ? 'bg-purple-600 text-white' : 'bg-white text-gray-700'"
+                            class="px-4 py-2 rounded-lg shadow-sm hover:shadow-md transition">
+                        <i class="fas fa-lightbulb mr-2"></i>Insights
+                    </button>
+                </div>
+            </div>
+        </header>
+
+        <!-- Stats Bar -->
+        <div class="grid grid-cols-4 gap-4 mb-8">
+            <div class="bg-white rounded-lg shadow-sm p-4">
+                <div class="text-sm text-gray-600">Total Memories</div>
+                <div class="text-2xl font-bold text-gray-900" x-text="stats.totalMemories"></div>
+            </div>
+            <div class="bg-white rounded-lg shadow-sm p-4">
+                <div class="text-sm text-gray-600">Patterns Found</div>
+                <div class="text-2xl font-bold text-purple-600" x-text="stats.totalPatterns"></div>
+            </div>
+            <div class="bg-white rounded-lg shadow-sm p-4">
+                <div class="text-sm text-gray-600">Insights Generated</div>
+                <div class="text-2xl font-bold text-blue-600" x-text="stats.totalInsights"></div>
+            </div>
+            <div class="bg-white rounded-lg shadow-sm p-4">
+                <div class="text-sm text-gray-600">Analysis Status</div>
+                <div class="text-sm font-semibold" :class="stats.pendingAnalysis > 0 ? 'text-orange-600' : 'text-green-600'">
+                    <span x-show="stats.pendingAnalysis > 0" x-text="stats.pendingAnalysis + ' pending'"></span>
+                    <span x-show="stats.pendingAnalysis === 0">All analyzed</span>
+                </div>
+            </div>
+        </div>
+
+        <!-- Views -->
+        <div id="create-view" x-show="currentView === 'create'" x-cloak></div>
+        <div id="list-view" x-show="currentView === 'list'" x-cloak></div>
+        <div id="insights-view" x-show="currentView === 'insights'" x-cloak></div>
+        
+        <!-- Memory Detail Modal -->
+        <div id="memory-modal" x-show="selectedMemory" x-cloak></div>
+    </div>
+
+    <!-- Load component templates -->
+    <script src="components/create-view.js"></script>
+    <script src="components/list-view.js"></script>
+    <script src="components/insights-view.js"></script>
+    <script src="components/memory-modal.js"></script>
+    <script src="app.js"></script>
+</body>
+</html>

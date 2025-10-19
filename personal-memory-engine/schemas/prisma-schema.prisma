@@ -1,0 +1,441 @@
+// Personal Memory Engine - Database Schema
+// Extends Snipperdoodle's pattern recognition to personal memory analysis
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// Core memory entry - represents a single piece of personal content
+model Memory {
+  id              String   @id @default(cuid())
+  userId          String   @db.VarChar(255)
+  
+  // Content
+  title           String   @db.VarChar(500)
+  content         String   @db.Text
+  sourceType      String   @db.VarChar(50) // journal, note, transcript, voice-memo, meeting-notes
+  originalDate    DateTime // When the memory was originally created/experienced
+  
+  // Metadata
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  viewCount       Int      @default(0)
+  lastViewedAt    DateTime?
+  
+  // AI Analysis Results
+  extractedPattern String?  @db.Text
+  coreInsight      String?  @db.Text
+  emotionalTone    String?  @db.VarChar(100) // anxiety, joy, neutral, mixed, etc.
+  cognitiveType    String?  @db.VarChar(100) // problem-solving, reflection, planning, etc.
+  
+  // Scoring
+  complexityScore  Float?   // 0-1: cognitive sophistication
+  significanceScore Float?  // 0-1: how important/meaningful
+  confidenceScore  Float?   // 0-1: AI confidence in analysis
+  
+  // Processing status
+  analysisStatus   String   @default("pending") @db.VarChar(50) // pending, processing, completed, failed
+  analysisError    String?  @db.Text
+  
+  // Relationships
+  patterns         MemoryPatternRelation[]
+  tags             MemoryTagRelation[]
+  insights         MemoryInsight[]
+  
+  // Indexes for performance
+  @@index([userId, originalDate])
+  @@index([userId, analysisStatus])
+  @@index([sourceType])
+  @@index([emotionalTone])
+  @@map("memories")
+}
+
+// Extracted patterns - recurring themes across multiple memories
+model MemoryPattern {
+  id              String   @id @default(cuid())
+  userId          String   @db.VarChar(255)
+  
+  // Pattern details
+  patternType     String   @db.VarChar(100) // recurring-theme, decision-pattern, emotional-pattern, behavioral-pattern
+  title           String   @db.VarChar(500)
+  description     String   @db.Text
+  
+  // Pattern metadata
+  frequency       Int      @default(1) // how many memories share this pattern
+  firstSeen       DateTime // first memory with this pattern
+  lastSeen        DateTime // most recent memory with this pattern
+  
+  // Scoring
+  significance    Float    @default(0.5) // 0-1: how important is this pattern
+  stability       Float?   // 0-1: how consistent is this pattern over time
+  
+  // Evolution tracking
+  evolutionData   Json?    // stores how pattern changed over time
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relationships
+  memories        MemoryPatternRelation[]
+  tags            MemoryPatternTagRelation[]
+  insights        MemoryInsight[]
+  
+  @@index([userId, patternType])
+  @@index([userId, significance])
+  @@map("memory_patterns")
+}
+
+// Junction table: Memory <-> Pattern (many-to-many)
+model MemoryPatternRelation {
+  id              String   @id @default(cuid())
+  memoryId        String
+  patternId       String
+  
+  // Relationship metadata
+  relevanceScore  Float    @default(1.0) // how strongly this memory relates to pattern
+  createdAt       DateTime @default(now())
+  
+  memory          Memory   @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+  pattern         MemoryPattern @relation(fields: [patternId], references: [id], onDelete: Cascade)
+  
+  @@unique([memoryId, patternId])
+  @@index([memoryId])
+  @@index([patternId])
+  @@map("memory_pattern_relations")
+}
+
+// Tags for categorization
+model MemoryTag {
+  id              String   @id @default(cuid())
+  name            String   @unique @db.VarChar(100)
+  category        String   @db.VarChar(50) // emotional, cognitive, behavioral, temporal, contextual
+  
+  // Visual metadata
+  color           String?  @db.VarChar(20)
+  icon            String?  @db.VarChar(50)
+  
+  // Statistics
+  usageCount      Int      @default(0)
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relationships
+  memories        MemoryTagRelation[]
+  patterns        MemoryPatternTagRelation[]
+  
+  @@index([category])
+  @@map("memory_tags")
+}
+
+// Junction table: Memory <-> Tag (many-to-many)
+model MemoryTagRelation {
+  id              String   @id @default(cuid())
+  memoryId        String
+  tagId           String
+  
+  // Tag metadata
+  confidenceScore Float?   // AI confidence if auto-tagged
+  isUserCreated   Boolean  @default(false)
+  createdAt       DateTime @default(now())
+  
+  memory          Memory   @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+  tag             MemoryTag @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  
+  @@unique([memoryId, tagId])
+  @@index([memoryId])
+  @@index([tagId])
+  @@map("memory_tag_relations")
+}
+
+// Junction table: Pattern <-> Tag (many-to-many)
+model MemoryPatternTagRelation {
+  id              String   @id @default(cuid())
+  patternId       String
+  tagId           String
+  
+  createdAt       DateTime @default(now())
+  
+  pattern         MemoryPattern @relation(fields: [patternId], references: [id], onDelete: Cascade)
+  tag             MemoryTag @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  
+  @@unique([patternId, tagId])
+  @@index([patternId])
+  @@index([tagId])
+  @@map("memory_pattern_tag_relations")
+}
+
+// AI-generated insights about patterns and memories
+model MemoryInsight {
+  id              String   @id @default(cuid())
+  userId          String   @db.VarChar(255)
+  
+  // Insight content
+  title           String   @db.VarChar(500)
+  description     String   @db.Text
+  insightType     String   @db.VarChar(100) // trend, connection, recommendation, warning, celebration
+  
+  // Temporal context
+  timeframeStart  DateTime?
+  timeframeEnd    DateTime?
+  
+  // Scoring
+  significance    Float    @default(0.5) // 0-1
+  actionable      Boolean  @default(false) // can user act on this?
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  viewedAt        DateTime?
+  dismissedAt     DateTime?
+  
+  // Relationships (insights can relate to memories and/or patterns)
+  memoryId        String?
+  patternId       String?
+  memory          Memory?   @relation(fields: [memoryId], references: [id], onDelete: Cascade)
+  pattern         MemoryPattern? @relation(fields: [patternId], references: [id], onDelete: Cascade)
+  
+  @@index([userId, createdAt])
+  @@index([insightType])
+  @@map("memory_insights")
+}
+
+// User preferences and settings
+model MemoryUserSettings {
+  id              String   @id @default(cuid())
+  userId          String   @unique @db.VarChar(255)
+  
+  // Privacy settings
+  enableCloudSync Boolean  @default(true)
+  enableAIAnalysis Boolean @default(true)
+  dataRetentionDays Int?   // null = keep forever
+  
+  // Analysis preferences
+  analysisFrequency String @default("daily") @db.VarChar(50) // realtime, daily, weekly, manual
+  insightFrequency String  @default("weekly") @db.VarChar(50) // daily, weekly, monthly, manual
+  
+  // UI preferences
+  defaultView     String   @default("timeline") @db.VarChar(50) // timeline, patterns, insights, search
+  theme           String   @default("light") @db.VarChar(20)
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  @@map("memory_user_settings")
+}
+
+// Analysis sessions - track batch processing
+model MemoryAnalysisSession {
+  id              String   @id @default(cuid())
+  userId          String   @db.VarChar(255)
+  
+  // Session details
+  status          String   @default("pending") @db.VarChar(50) // pending, processing, completed, failed
+  memoriesProcessed Int    @default(0)
+  patternsExtracted Int    @default(0)
+  tagsGenerated   Int      @default(0)
+  
+  // Timing
+  startedAt       DateTime @default(now())
+  completedAt     DateTime?
+  durationMs      Int?
+  
+  // Error tracking
+  errorMessage    String?  @db.Text
+  
+  @@index([userId, status])
+  @@map("memory_analysis_sessions")
+}
+// ClipMind - Clipboard Capture Schema Extension
+// Add this to the existing prisma-schema.prisma
+
+// Clipboard Entry - Every copy/paste captured
+model ClipboardEntry {
+  id              String   @id @default(cuid())
+  userId          String   @db.VarChar(255)
+  
+  // Content
+  content         String   @db.Text
+  contentHash     String   @db.VarChar(64) // SHA256 for deduplication
+  contentType     String   @db.VarChar(50) // text, code, link, image, password, email, phone
+  
+  // Code-specific metadata
+  detectedLanguage String?  @db.VarChar(50) // python, javascript, sql, etc.
+  syntaxValid     Boolean? // for code snippets
+  
+  // Context
+  appSource       String?  @db.VarChar(255) // app you copied FROM
+  appDestination  String?  @db.VarChar(255) // app you pasted TO
+  
+  // Behavioral tracking
+  copyCount       Int      @default(1) // how many times copied
+  pasteCount      Int      @default(0) // how many times pasted
+  lastPastedAt    DateTime?
+  
+  // Pattern detection
+  similarityGroup String?  @db.VarChar(100) // groups similar clips
+  isRepetitive    Boolean  @default(false) // copied 3+ times
+  suggestedSnippet Boolean @default(false) // AI suggested making this a snippet
+  
+  // Security
+  containsSensitive Boolean @default(false) // contains API keys, passwords, etc.
+  securityRisk    String?  @db.VarChar(50) // low, medium, high, critical
+  
+  // Metadata
+  size            Int      // bytes
+  charCount       Int      // character count
+  wordCount       Int?     // for text
+  lineCount       Int?     // for code/text
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  expiresAt       DateTime? // for temporary clips
+  
+  // Relationships
+  tags            ClipboardTagRelation[]
+  snippet         Snippet? // if converted to snippet
+  patterns        ClipboardPatternRelation[]
+  
+  @@index([userId, createdAt])
+  @@index([userId, contentType])
+  @@index([contentHash])
+  @@index([isRepetitive])
+  @@index([containsSensitive])
+  @@map("clipboard_entries")
+}
+
+// Snippet - Auto-generated reusable snippets
+model Snippet {
+  id              String   @id @default(cuid())
+  userId          String   @db.VarChar(255)
+  
+  // Snippet content
+  trigger         String   @db.VarChar(100) // shortcut to expand (e.g., "sqid")
+  template        String   @db.Text // template with variables
+  description     String?  @db.VarChar(500)
+  
+  // Variables
+  variables       Json?    // [{name: "table", default: "users"}, ...]
+  
+  // Metadata
+  category        String?  @db.VarChar(100) // sql, email, code, etc.
+  language        String?  @db.VarChar(50)
+  
+  // Usage stats
+  useCount        Int      @default(0)
+  lastUsedAt      DateTime?
+  
+  // Origin
+  sourceClipboardId String? @unique
+  sourceClipboard ClipboardEntry? @relation(fields: [sourceClipboardId], references: [id])
+  autoGenerated   Boolean  @default(true) // AI-created vs user-created
+  
+  // Status
+  isActive        Boolean  @default(true)
+  isPinned        Boolean  @default(false)
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  @@index([userId, isActive])
+  @@index([userId, trigger])
+  @@map("snippets")
+}
+
+// Clipboard Pattern - Detected repetitive patterns
+model ClipboardPattern {
+  id              String   @id @default(cuid())
+  userId          String   @db.VarChar(255)
+  
+  // Pattern info
+  patternType     String   @db.VarChar(100) // repetitive-copy, time-based, app-specific
+  description     String   @db.Text
+  template        String?  @db.Text // generalized pattern
+  
+  // Frequency
+  occurrences     Int      @default(1)
+  firstSeen       DateTime
+  lastSeen        DateTime
+  
+  // Suggestions
+  suggestedAction String?  @db.VarChar(50) // create-snippet, add-bookmark, setup-workflow
+  actionTaken     Boolean  @default(false)
+  
+  // Timestamps
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+  
+  // Relationships
+  clipboardEntries ClipboardPatternRelation[]
+  
+  @@index([userId, patternType])
+  @@map("clipboard_patterns")
+}
+
+// Junction: Clipboard Entry <-> Tag
+model ClipboardTagRelation {
+  id              String   @id @default(cuid())
+  clipboardId     String
+  tagId           String
+  
+  confidence      Float    @default(1.0)
+  createdAt       DateTime @default(now())
+  
+  clipboard       ClipboardEntry @relation(fields: [clipboardId], references: [id], onDelete: Cascade)
+  tag             MemoryTag @relation(fields: [tagId], references: [id], onDelete: Cascade)
+  
+  @@unique([clipboardId, tagId])
+  @@index([clipboardId])
+  @@index([tagId])
+  @@map("clipboard_tag_relations")
+}
+
+// Junction: Clipboard Entry <-> Pattern
+model ClipboardPatternRelation {
+  id              String   @id @default(cuid())
+  clipboardId     String
+  patternId       String
+  
+  relevance       Float    @default(1.0)
+  createdAt       DateTime @default(now())
+  
+  clipboard       ClipboardEntry @relation(fields: [clipboardId], references: [id], onDelete: Cascade)
+  pattern         ClipboardPattern @relation(fields: [patternId], references: [id], onDelete: Cascade)
+  
+  @@unique([clipboardId, patternId])
+  @@index([clipboardId])
+  @@index([patternId])
+  @@map("clipboard_pattern_relations")
+}
+
+// Clipboard Session - Track copy/paste sessions
+model ClipboardSession {
+  id              String   @id @default(cuid())
+  userId          String   @db.VarChar(255)
+  
+  // Session metadata
+  startedAt       DateTime
+  endedAt         DateTime?
+  duration        Int?     // seconds
+  
+  // Stats
+  copyCount       Int      @default(0)
+  pasteCount      Int      @default(0)
+  uniqueApps      Int      @default(0)
+  
+  // Context
+  primaryApp      String?  @db.VarChar(255) // most used app
+  primaryType     String?  @db.VarChar(50) // most copied type
+  
+  @@index([userId, startedAt])
+  @@map("clipboard_sessions")
+}
